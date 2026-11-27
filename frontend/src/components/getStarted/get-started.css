@@ -1,0 +1,14 @@
+/* Rules of the original page that its utility classes rely on. In the "base" layer, so utility classes win. */
+@layer base {
+  .sf-get-started section {
+    padding: 50px 0;
+  }
+  .sf-get-started :is(h1, h2, h3, h4, h5, h6) {
+    font-family: inherit;
+    line-height: 1.2;
+  }
+  .sf-get-started p {
+    font-size: 18px;
+    line-height: 28px;
+  }
+}

@@ -1,0 +1,3 @@
+# This project sits inside XAMPP's htdocs. Apache must never serve its files (.env.local, source, node_modules).
+# The app is run with Node (npm run dev / npm start), not through Apache.
+Require all denied
