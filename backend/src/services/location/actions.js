@@ -56,9 +56,34 @@ const activity = (context, data) =>
     user_id: context.user._id,
     location_id: context.location._id,
     primary_trade: metaText(context.user.meta?.primary_trade),
-    charge: "",
+    profName: context.fullName, // as addActivitiesData() in the theme
+    zipcode: "",
+    charge: 0, // lead charges come with the payment step
+    offerDetails: "Off",
     ...data,
   });
+
+/**
+ * Whether the location gets this lead without paying: "On" for SuiteFinder Fave, a lead already paid or one of the two
+ * free leads of "smm" (which it uses up), otherwise "Off"; null for plans the theme records no activity for.
+ */
+async function leadAccess({ location, user, meta }) {
+  const plan = metaText(meta.subscription_name);
+  if (!["sff", "smm", "Free"].includes(plan)) return null;
+  if (plan === "sff") return "On";
+  const paid = await (await collection("leadPayment")).findOne({
+    payment_status: { $in: ["Successfull", "Processing"] },
+    location_id: { $in: [location._id, String(location._id)] },
+    prof_id: { $in: [user._id, String(user._id)] },
+  });
+  return paid || (plan === "smm" && (await takeFreeLead(location))) ? "On" : "Off";
+}
+
+/** The activity of a follow, message or offer request at a claimed location. */
+async function leadActivity(context, category, globalId = 0) {
+  const access = await leadAccess(context);
+  if (access) await activity(context, { global_id: globalId, category, accept_enquiry: access });
+}
 
 /** Adds the location to the saved list; null when it was already there. */
 async function addSaved({ user, location }) {
@@ -85,7 +110,7 @@ export async function toggleFollow(context) {
   const record = await addSaved(context);
   if (!record) return { type: "dataInserted" };
   if (metaText(context.meta.location_claim_status) === "claimed") {
-    await activity(context, { global_id: record._id, category: "Follow", accept_enquiry: "On", offerDetails: "Off" });
+    await leadActivity(context, "Follow", record._id);
     await notify(context, "Follow");
   } else {
     const mail = await template(
@@ -122,6 +147,7 @@ export async function sendMessage(context, type, text) {
     insta_offer: claimed && requested ? 0 : null,
     message_view: requested ? 1 : 0,
   });
+  if (claimed) await leadActivity(context, requested ? "Request Price" : "Dm Price");
   await notify(context, requested ? "Price Requested" : "Message");
   const ownerEmail = metaText(meta.owner_email);
   if (!claimed && ownerEmail) await send({ to: ownerEmail, subject, text: `${message}\n\n${locationUrl(location)}` });
@@ -160,7 +186,7 @@ export async function requestTour(context, dates) {
     weekly_max_budget: budget("price_high"),
     view_date: new Date(day(0)),
   });
-  await activity(context, { global_id: tour._id, category: "Tour Request", accept_enquiry: "Off" });
+  const recordTour = (access) => activity(context, { global_id: tour._id, category: "Tour Request", accept_enquiry: access, offerDetails: null });
 
   const values = {
     name: fullName,
@@ -189,6 +215,7 @@ export async function requestTour(context, dates) {
       prof_id: { $in: [user._id, String(user._id)] },
     });
     const free = plan === "sff" || paid || (plan === "smm" && (await takeFreeLead(location)));
+    await recordTour(free ? "On" : "Off");
     if (free && context.ownerId) {
       const mail = await template("options_location_operator_mail-_content_location_owner_mail-_subject", "options_location_operator_mail-_content_location_owner_content", values);
       await insert("messages", {
@@ -208,6 +235,7 @@ export async function requestTour(context, dates) {
   }
 
   // no plan: the same three e-mails as the theme
+  await recordTour("Off");
   const off = metaText(meta.tour_action) === "Off";
   if (owner?.email && off && !owner.roles?.includes("FreeUser")) {
     await send({

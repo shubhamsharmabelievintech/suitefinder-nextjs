@@ -13,6 +13,8 @@
     "test": "npm --prefix backend test",
     "lint": "npm --prefix frontend run lint",
     "migrate": "npm --prefix backend run migrate",
-    "mail": "npm --prefix backend run mail"
+    "mail": "npm --prefix backend run mail",
+    "demo:build": "npm --prefix backend run demo:build",
+    "demo:push": "npm --prefix backend run demo:push"
   }
 }

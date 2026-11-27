@@ -125,6 +125,33 @@ describe("message and offer", () => {
   });
 });
 
+describe("activities", () => {
+  it("are recorded for messages and offer requests of claimed locations, with the professional's name", async () => {
+    const found = await api.db.collection("activities").find({ location_id: IDS.claimed, category: { $in: ["Dm Price", "Request Price"] } }).toArray();
+    assert.ok(found.some((item) => item.category === "Dm Price"));
+    assert.ok(found.some((item) => item.category === "Request Price"));
+    for (const item of found) {
+      assert.equal(item.profName, "Priya Shah");
+      assert.equal(item.accept_enquiry, "On");
+      assert.equal(item.global_id, 0);
+      assert.equal(item.primary_trade, "Barber");
+      assert.ok(item.appOwned);
+    }
+    assert.equal(await count("activities", { location_id: IDS.unclaimed }), 0, "none for a location that has not joined");
+  });
+
+  it("use up the free leads of the smm plan", async () => {
+    await api.db.collection("appLocationState").deleteOne({ _id: IDS.smm });
+    await act("message", IDS.smm, { message: "one" });
+    await act("message", IDS.smm, { message: "two" });
+    const access = (await api.db.collection("activities").find({ location_id: IDS.smm, category: "Dm Price" }).sort({ _id: 1 }).toArray()).map((item) => item.accept_enquiry);
+    assert.deepEqual(access, ["On", "Off"], "one free lead was left in the sample data");
+    // put things back for the tests below
+    await api.db.collection("appLocationState").deleteOne({ _id: IDS.smm });
+    await api.db.collection("appUserState").updateOne({ _id: IDS.professional }, { $set: { credits: 20 } });
+  });
+});
+
 describe("tour request", () => {
   it("needs dates within the next two weeks", async () => {
     for (const dates of [[], ["tomorrow"], [day(-3)], [day(40)]]) {
@@ -141,7 +168,7 @@ describe("tour request", () => {
     const tour = await api.db.collection("tourRequests").findOne({ location_id: IDS.claimed });
     assert.equal(tour.selected_dates, `${day(2)}, ${day(3)}`);
     assert.equal(await count("messages", { tour_request: "yes" }), 1);
-    assert.equal(await count("activities", { category: "Tour Request" }), 1);
+    assert.equal(await count("activities", { category: "Tour Request", profName: "Priya Shah", accept_enquiry: "On" }), 1);
     assert.deepEqual(await mailTo(), ["owner@example.test"]);
     assert.equal(await credits(), 19);
 

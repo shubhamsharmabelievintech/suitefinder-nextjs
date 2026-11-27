@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch-path=src --env-file=.env src/server.js",
-    "start": "node --env-file=.env src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\"",
     "migrate": "node --env-file=.env scripts/migrate/run.mjs",
-    "mail": "node --env-file=.env scripts/read-outbox.mjs"
+    "mail": "node --env-file=.env scripts/read-outbox.mjs",
+    "demo:build": "node scripts/demo/build.mjs",
+    "demo:push": "node scripts/demo/push.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.9"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
