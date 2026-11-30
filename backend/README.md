@@ -47,6 +47,9 @@ Used by the browser (through the website):
 | `GET/POST /api/dashboard/profile`, `POST /profile/phone-code`, `POST /deactivate` | professional profile |
 | `GET /api/dashboard/saved?offset=`, `POST /saved/remove` | followed locations |
 | `GET /api/notifications` | the header bell (last five days) |
+| `GET /api/register/options`, `/locations?q=` | location registration: plans, payment settings, unclaimed locations |
+| `POST /api/register/email-code`, `/email-verify`, `/change-role` | account details and the code sent by e-mail |
+| `POST /api/register/checkout`, `/confirm` | Stripe payment, then the account and the claim |
 | `GET /api/dashboard/salons` | My Salons (requested, followed, touring, offers) |
 | `GET/POST /api/dashboard/preferences` | notification preferences |
 | `GET /api/dashboard/inbox`, `POST /inbox/:locationId/open`, `POST /inbox/:locationId` | conversations, open (marks as read), reply |
@@ -69,6 +72,11 @@ Used while the website renders pages (answers are `{ data }`, `null` when not fo
   `appDeletions`. `npm run migrate` keeps both. Credits and counters are kept in `appUserState` / `appLocationState`.
 - `MAIL_MODE=outbox`: nothing is sent; messages stay one day in `mailOutbox`. With `OTP_TEST_CODE=1234` every mobile
   code is 1234 (ignored with any other mail mode).
+
+## Location registration and Stripe
+Set `STRIPE_PUBLISHABLE_KEY` and `STRIPE_SECRET_KEY`. Card fields are Stripe's own (Stripe.js); the server only gets
+the payment method ID, and claims the location after Stripe reports the payment. Live keys are refused while
+`MAIL_MODE=outbox`. Not built yet: coupons, "my location is not here", Stripe webhooks (renewals, failed payments).
 
 ## Google sign-in
 Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. In the Google Cloud console the OAuth client (type "Web

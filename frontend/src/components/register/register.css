@@ -1,0 +1,17 @@
+/* Parts of the theme's registration page that Tailwind classes do not cover (new-register.css, style.css). */
+.sf-register .listing-preview { background: #fff; margin: 0 auto; list-style: none; padding: 0; }
+.sf-register .listing-preview li { width: 100%; height: 16px; border: 2px solid; border-radius: 25px; margin: 0 0 2px; }
+.sf-register .listing-preview.is-free li { border-color: #444; }
+.sf-register .listing-preview.is-standard li { border-color: #287d82; }
+.sf-register .listing-preview.is-fave li { border-color: #c1ae63; }
+.sf-register .listing-preview.is-free li.is-filled { background: #444; }
+.sf-register .listing-preview.is-standard li.is-filled { background: #287d82; }
+.sf-register .listing-preview.is-fave li.is-filled { background: #c1ae63; }
+
+.sf-register .review-card { display: grid; grid-template-columns: minmax(190px, 0.9fr) minmax(0, 1.5fr) minmax(180px, 0.8fr); border: 1px solid #d9dddd; border-radius: 16px; background: #fff; }
+.sf-register .review-card[data-plan="standard"] .review-left { background: #e9f6f2; }
+.sf-register .review-card[data-plan="fave"] .review-left { background: #287d82; color: #fff; }
+.sf-register .review-card[data-plan="fave"] .review-left p { color: #fff; }
+@media (max-width: 860px) {
+  .sf-register .review-card { grid-template-columns: 1fr; }
+}

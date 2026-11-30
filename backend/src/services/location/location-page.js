@@ -246,7 +246,7 @@ export async function readLocationPage(slug, viewer) {
     articles: await articlesOf(meta, site),
     viewer: await viewerState(viewer, doc._id),
     shareUrl: `${(process.env.SITE_URL || "").replace(/\/$/, "")}${path(doc.slug)}`,
-    claimUrl: `${site}/register-location/?loca=${Buffer.from(String(doc._id)).toString("base64")}`,
+    claimUrl: `/register-location?loca=${Buffer.from(String(doc._id)).toString("base64")}`,
     wordpressUrl: `${site}/locations/${doc.slug}/`,
   };
 }

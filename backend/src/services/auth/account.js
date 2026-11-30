@@ -34,15 +34,15 @@ export const findByEmail = async (email) => (await collection("users")).find({ e
 export const OTP_LENGTH = 4;
 
 /** In test mode (nothing is sent) OTP_TEST_CODE, for example 1234, is the code of every phone number. */
-const testCode = () => {
+export const testCode = (length) => {
   const code = process.env.OTP_TEST_CODE?.trim() ?? "";
-  return process.env.MAIL_MODE === "outbox" && new RegExp(`^\\d{${OTP_LENGTH}}$`).test(code) ? code : "";
+  return process.env.MAIL_MODE === "outbox" && new RegExp(`^\\d{${length}}$`).test(code) ? code : "";
 };
 
 /** Sends a code to the phone number; "extra" is kept with it. */
 export async function startVerification(phone, extra = {}) {
   const id = randomBytes(24).toString("base64url");
-  const code = testCode() || String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, "0");
+  const code = testCode(OTP_LENGTH) || String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, "0");
   await (await expiring("otpCodes")).insertOne({
     ...extra,
     _id: fingerprint(id),
@@ -93,8 +93,8 @@ async function nextUserId() {
   return FIRST_ID + result.value;
 }
 
-/** A new professional with the fields signupProfessional() stores in WordPress; null when the address is taken. */
-export async function createProfessional({ email, firstName, lastName, hash, meta }) {
+/** A new account; null when the address is taken. */
+export async function createUser({ email, firstName, lastName, hash, role, meta }) {
   const address = email.toLowerCase();
   const users = await collection("users");
   uniqueEmail ??= users
@@ -113,10 +113,10 @@ export async function createProfessional({ email, firstName, lastName, hash, met
     slug: `user-${userId}`,
     displayName: `${firstName} ${lastName}`.trim(),
     website: "",
-    roles: ["professional"],
+    roles: [role],
     registeredAt: new Date(),
     terms: {},
-    meta: { first_name: firstName, last_name: lastName, credits: "20", ...meta },
+    meta: { first_name: firstName, last_name: lastName, ...meta },
     appOwned: true,
   };
   try {
@@ -126,7 +126,13 @@ export async function createProfessional({ email, firstName, lastName, hash, met
     if (error.code === 11000) return null;
     throw error;
   }
-  await send({ to: address, subject: "Welcome to SuiteFinder", text: `Hi ${firstName},\n\nWelcome to SuiteFinder. Your professional account is ready.` });
+  return user;
+}
+
+/** A new professional with the fields signupProfessional() stores in WordPress; null when the address is taken. */
+export async function createProfessional({ email, firstName, lastName, hash, meta }) {
+  const user = await createUser({ email, firstName, lastName, hash, role: "professional", meta: { credits: "20", ...meta } });
+  if (user) await send({ to: user.email, subject: "Welcome to SuiteFinder", text: `Hi ${firstName},\n\nWelcome to SuiteFinder. Your professional account is ready.` });
   return user;
 }
 

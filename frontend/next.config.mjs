@@ -4,7 +4,7 @@ const BACKEND = (process.env.BACKEND_URL || "http://127.0.0.1:4000").replace(/\/
 // Demo site (set by ../scripts/demo/server.mjs): hidden from search engines, and pages that are not rebuilt yet
 // answer with a "coming soon" page.
 const DEMO = process.env.DEMO_SITE === "1";
-const NOT_REBUILT = ["register-location", "register-brand", "edit-location", "wp-login.php", "meeting-scheduler", "payment-successful", "author/:slug"];
+const NOT_REBUILT = ["register-brand", "edit-location", "wp-login.php", "meeting-scheduler", "author/:slug"];
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

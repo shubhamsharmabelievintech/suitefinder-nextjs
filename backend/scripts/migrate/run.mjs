@@ -42,7 +42,7 @@ const written = new Map();
 // requests...) are marked "appOwned"; copied records it deleted are listed in "appDeletions". Both are kept.
 const appOwned = new Map(); // collection -> Set of ids
 const kept = new Map(); // collection -> number of WordPress records not copied because of that
-const APP_WRITES = ["users", "userCredentials", "savedLocations", "tourRequests", "messages", "activities", "notifications", "recentlyViewed"];
+const APP_WRITES = ["users", "userCredentials", "savedLocations", "tourRequests", "messages", "activities", "notifications", "recentlyViewed", "locations", "payment"];
 for (const name of APP_WRITES) {
   const docs = await db.collection(name).find({ appOwned: true }, { projection: { _id: 1 } }).toArray();
   appOwned.set(name, new Set(docs.map((doc) => doc._id)));

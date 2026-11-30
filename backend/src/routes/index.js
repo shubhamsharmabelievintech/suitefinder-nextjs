@@ -10,6 +10,7 @@ import homeRoutes from "./home.routes.js";
 import listingRoutes from "./listing.routes.js";
 import locationRoutes from "./location.routes.js";
 import notificationRoutes from "./notification.routes.js";
+import registerRoutes from "./register.routes.js";
 
 export function createRoutes() {
   const router = Router();
@@ -31,6 +32,7 @@ export function createRoutes() {
   router.use("/content", contentRoutes);
   router.use("/listing", listingRoutes);
   router.use("/notifications", notificationRoutes);
+  router.use("/register", registerRoutes);
   router.use(homeRoutes);
   router.use(locationRoutes);
   return router;

@@ -1,10 +1,9 @@
-import { wpLink } from "@/utils/links";
 import "./get-started.css";
 
 // The "Get Started" page for location owners. Markup and classes are those of the theme's
 // template-get-started-page.php; the prices come from the subscription plans.
 
-const REGISTER = wpLink("/register-location"); // location registration is still a WordPress page
+const REGISTER = "/register-location";
 
 const ICONS = (
   <svg width="16" height="18" viewBox="0 0 16 18" fill="none" xmlns="http://www.w3.org/2000/svg">

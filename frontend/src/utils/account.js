@@ -34,6 +34,6 @@ export const locationMoreMenu = (viewUrl) => [
   { label: "Credit Card", href: loc("credit-card") },
 ];
 
-export const ADD_LOCATION = wpLink("/register-location");
+export const ADD_LOCATION = "/register-location";
 export const isProfessional = (user) => user?.role === "professional";
 export const isLocation = (user) => user?.role === "location";

@@ -19,7 +19,7 @@ async function ownSlugs() {
     (await collection("pages")).find({ status: "publish" }, { projection: { slug: 1, "meta._wp_page_template": 1 } }).toArray(),
     (await collection("articles")).find({ status: "publish" }, { projection: { slug: 1 } }).toArray(),
   ]);
-  return new Set(["reset-password", "get-started", ...[...pages.filter(pageKind), ...articles].map((doc) => doc.slug)]);
+  return new Set(["reset-password", "get-started", "register-location", ...[...pages.filter(pageKind), ...articles].map((doc) => doc.slug)]);
 }
 
 /**
