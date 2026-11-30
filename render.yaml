@@ -14,5 +14,10 @@ services:
         value: "24"
       - key: MONGODB_URI
         sync: false # connection string of the demo database (name ending in _demo)
+      # "Continue with Google"; redirect address to register at Google: <service address>/api/auth/google/callback
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       - key: NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
         sync: false # optional; without it the maps show a note

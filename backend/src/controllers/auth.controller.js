@@ -1,6 +1,7 @@
 import { isMongoAuth } from "../config/data-source.js";
 import { clearAttempts, recordAttempt, tooManyAttempts, visitorAddress } from "../middleware/rate-limit.js";
-import { confirmCode, EMAIL, registerProfessional, requestPasswordReset, resetPassword, signupOptions, startVerification, strongPassword, validResetKey } from "../services/auth/account.js";
+import { completeProfile, confirmCode, EMAIL, OTP_LENGTH, requestPasswordReset, resetPassword, startVerification, strongPassword, validResetKey } from "../services/auth/account.js";
+import { finishGoogle, googleConfigured, startGoogle } from "../services/auth/google.js";
 import { APP_SESSION_COOKIE, checkLogin, createSession, deleteSession, sessionUser } from "../services/auth/session.js";
 import { isSessionValue, loggedInPair, SESSION_COOKIE, wordpressLogin, wordpressLogout, wordpressMe } from "../services/auth/wordpress.js";
 import { reactivate } from "../services/dashboard/profile.js";
@@ -98,8 +99,7 @@ export async function me(req, res) {
     const token = readCookie(req, APP_SESSION_COOKIE);
     const user = await sessionUser(token);
     if (token && !user) setCookies(res, [sessionCookie("", APP_SESSION_COOKIE)]);
-    // Google login is a WordPress plugin; it is not available with MongoDB login yet
-    return res.json({ user, social: { google: false } });
+    return res.json({ user, social: { google: googleConfigured() } });
   }
   const stored = readCookie(req, SESSION_COOKIE);
   const data = await wordpressMe(isSessionValue(stored) ? stored : null);
@@ -108,39 +108,63 @@ export async function me(req, res) {
   return res.json({ user: data.user, social: data.social });
 }
 
+const STATE_COOKIE = "sf_google_state";
+
+/** The page of the website that closes the Google window, with the reason when it did not work. */
+const googleDone = (res, error) => res.redirect(302, `${(process.env.SITE_URL || "").replace(/\/$/, "")}/auth/google-done${error ? `?error=${error}` : ""}`);
+
+/** Sends the visitor to Google. */
+export async function googleStart(req, res) {
+  if (!isMongoAuth() || !googleConfigured()) return googleDone(res, "unavailable");
+  const { state, url } = await startGoogle({ market: query(req, "market", 100).trim(), zip: query(req, "zip", 10).replace(/\D/g, "") });
+  setCookies(res, [sessionCookie(state, STATE_COOKIE)]);
+  return res.redirect(302, url);
+}
+
+/** Google sends the visitor back here. */
+export async function googleCallback(req, res) {
+  const cleared = sessionCookie("", STATE_COOKIE);
+  const state = query(req, "state", 200);
+  // only the browser that started the sign-in can finish it
+  if (!isMongoAuth() || !googleConfigured() || !state || state !== readCookie(req, STATE_COOKIE)) {
+    setCookies(res, [cleared]);
+    return googleDone(res, "expired");
+  }
+  const code = query(req, "code", 2000);
+  const login = code ? await finishGoogle({ state, code }) : { error: "cancelled" };
+  if (login.error) {
+    setCookies(res, [cleared]);
+    return googleDone(res, login.error);
+  }
+  const token = await createSession(login);
+  await reactivate(login.userId);
+  setCookies(res, [cleared, sessionCookie(""), sessionCookie(token, APP_SESSION_COOKIE)]);
+  return googleDone(res);
+}
+
 const invalid = (field, message) => {
   throw new HttpError(400, { field, message });
 };
 
-/** Creates a professional account and logs it in. */
-export async function signup(req, res) {
-  const body = req.body;
-  const details = {
-    firstName: text(body.firstName, 60),
-    lastName: text(body.lastName, 60),
-    phone: text(body.phone, 20).replace(/\D/g, ""),
-    email: text(body.email),
-    password: typeof body.password === "string" ? body.password : "",
-    trade: Number.isInteger(body.trade) ? body.trade : 0,
-    verificationId: text(body.verificationId, 100),
-    market: text(body.market, 100),
-    zip: text(body.zip, 10),
-  };
-  if (details.firstName.length < 2) invalid("firstName", "Please enter at least 2 characters.");
-  if (details.lastName.length < 2) invalid("lastName", "Please enter at least 2 characters.");
-  if (details.phone.length !== 10) invalid("phone", "Please enter a valid phone number.");
-  if (!EMAIL.test(details.email)) invalid("email", "Please provide a valid email");
-  if (!strongPassword(details.password)) invalid("password", "The password does not meet the rules.");
-
-  const created = await registerProfessional(details);
-  if (created.error) invalid(created.field, created.error);
-  const token = await createSession(created);
-  // WordPress does not know this account, so any WordPress login of the browser is dropped
-  setCookies(res, [sessionCookie(""), sessionCookie(token, APP_SESSION_COOKIE)]);
-  return res.json({ ok: true });
+/** Signup popup, "complete your profile": sends the code to the mobile number. */
+export async function profileCode(req, res) {
+  const firstName = text(req.body.firstName, 60);
+  const lastName = text(req.body.lastName, 60);
+  const phone = text(req.body.phone, 20).replace(/\D/g, "");
+  if (firstName.length < 2) invalid("firstName", "Please enter at least 2 characters.");
+  if (lastName.length < 2) invalid("lastName", "Please enter at least 2 characters.");
+  if (phone.length !== 10) invalid("phone", "Please enter a valid phone number.");
+  const verificationId = await startVerification(phone, { userId: req.viewer.id, firstName, lastName });
+  return res.json({ verificationId, codeLength: OTP_LENGTH });
 }
 
-export const options = async (_req, res) => res.json(await signupOptions());
+/** Signup popup, "verify your mobile number": the right code saves the profile. */
+export async function profileVerify(req, res) {
+  const verificationId = text(req.body.verificationId, 100);
+  const ok = (await confirmCode(verificationId, text(req.body.code, 10))) && (await completeProfile(req.viewer.id, verificationId));
+  if (!ok) throw new HttpError(400, { message: "The OTP you entered is invalid" });
+  return res.json({ ok: true });
+}
 
 /** Sends the mobile verification code. */
 export async function sendCode(req, res) {

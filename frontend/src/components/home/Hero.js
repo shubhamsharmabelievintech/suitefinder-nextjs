@@ -15,7 +15,7 @@ const GROUPS = [
   ["long-term", "suites"],
 ];
 
-function SpacePills({ terms, selected, toggle }) {
+export function SpacePills({ terms, selected, toggle }) {
   const bySlug = Object.fromEntries(terms.map((term) => [term.slug, term]));
   return (
     <div className="flex gap-8">
@@ -36,7 +36,7 @@ function SpacePills({ terms, selected, toggle }) {
   );
 }
 
-function SpecialtySelect({ options, value, onChange }) {
+export function SpecialtySelect({ options, value, onChange }) {
   const [open, setOpen] = useState(false);
   const ref = useClickOutside(useCallback(() => setOpen(false), []));
   return (

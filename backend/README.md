@@ -12,7 +12,7 @@ src/
   routes/            addresses and the checks they need
   controllers/       reads the request, calls services, writes the answer
   services/          the rules and the database work
-    auth/            login, sessions, signup, password reset, WordPress login
+    auth/            login, sessions, Google sign-in, mobile codes, password reset, WordPress login
     home/            layout, home page, nearby locations
     listing/         markets, city pages, market search
     location/        location page, side panel, follow / message / offer / tour / views
@@ -38,7 +38,9 @@ Used by the browser (through the website):
 | `GET /api/brands/:slug/locations?market=` | brand locations in a market |
 | `POST /api/contact` | contact and support forms |
 | `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout` | session |
-| `GET /api/auth/signup/options`, `POST /api/auth/signup/otp`, `/signup/verify`, `/signup` | professional signup |
+| `GET /api/auth/google/start`, `/google/callback` | Google sign-in; a new address becomes a professional account |
+| `POST /api/auth/profile/code`, `/profile/verify` | signup popup: name and mobile number, then the code |
+| `POST /api/auth/signup/otp`, `/signup/verify` | mobile codes (number change in the dashboard) |
 | `POST /api/auth/forgot`, `GET /api/auth/reset?key=`, `POST /api/auth/reset` | password reset |
 | `POST /api/actions/follow`, `/message`, `/offer`, `/tour` | actions of a logged-in professional (`{ locationId, ... }`) |
 | `POST /api/actions/view`, `/state` | view count, button states of cards |
@@ -65,7 +67,13 @@ Used while the website renders pages (answers are `{ data }`, `null` when not fo
 - Changing requests need an `Origin` listed in `SITE_URL` / `ALLOWED_ORIGINS`.
 - Records the API writes are marked `appOwned` (IDs from 1,000,000,000); removed WordPress records are noted in
   `appDeletions`. `npm run migrate` keeps both. Credits and counters are kept in `appUserState` / `appLocationState`.
-- `MAIL_MODE=outbox`: nothing is sent; messages stay one day in `mailOutbox`.
+- `MAIL_MODE=outbox`: nothing is sent; messages stay one day in `mailOutbox`. With `OTP_TEST_CODE=1234` every mobile
+  code is 1234 (ignored with any other mail mode).
+
+## Google sign-in
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. In the Google Cloud console the OAuth client (type "Web
+application") needs the redirect address `<SITE_URL>/api/auth/google/callback`. Without the two settings the button
+answers that Google login is not available.
 
 ## Tests
 `npm test` creates the databases `suitefinder_test_*`, fills them with small sample data and removes them afterwards.

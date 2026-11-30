@@ -1,37 +1,78 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
-import { wpLink } from "@/utils/links";
 import { startPageLoader } from "@/components/common/SearchLoader";
 
-/** "Continue with Google": the WordPress social login (Nextend) in a popup window, as on the original. */
-export default function GoogleButton() {
-  const { social, refresh } = useAuth();
+export const GOOGLE_CHANNEL = "sf-google";
+
+export const GOOGLE_MESSAGES = {
+  unavailable: "Google login is not available yet.",
+  cancelled: "Google sign-in was cancelled.",
+  expired: "The sign-in took too long. Please try again.",
+  admin: "Please log in with your password.",
+  failed: "Google sign-in did not work. Please try again.",
+};
+
+/** The visitor's market, so a new account starts there. */
+function place(market, zip) {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem("sf_market")) || {};
+  } catch {}
+  return new URLSearchParams({ market: market || saved.market || "", zip: String(zip || saved.zip || "") });
+}
+
+/** "Continue with Google" in a popup window, as the social login of the original does. */
+export default function GoogleButton({ market, zip }) {
+  const { social } = useAuth();
   const [message, setMessage] = useState("");
+  const stop = useRef(null);
+
+  useEffect(() => () => stop.current?.(), []);
 
   const start = () => {
+    setMessage("");
     if (!social.google) {
-      setMessage("Google login is not available yet.");
+      setMessage(GOOGLE_MESSAGES.unavailable);
       return;
     }
     const width = 600;
     const height = 600;
     const left = window.screenX + (window.outerWidth - width) / 2;
     const top = window.screenY + (window.outerHeight - height) / 2;
-    const popup = window.open(wpLink("/wp-login.php?loginSocial=google"), "nsl-social-connect", `width=${width},height=${height},left=${left},top=${top}`);
+    const popup = window.open(`/api/auth/google/start?${place(market, zip)}`, "nsl-social-connect", `width=${width},height=${height},left=${left},top=${top}`);
     if (!popup) {
       setMessage("Please allow popups to continue with Google.");
       return;
     }
+    stop.current?.();
+    // Google's pages cut the link to this window, so the login is noticed by asking the server
+    const started = Date.now();
     const timer = setInterval(async () => {
-      if (!popup.closed) return;
-      clearInterval(timer);
-      if (await refresh()) {
-        startPageLoader();
-        window.location.reload();
+      if (Date.now() - started > 5 * 60000) {
+        stop.current?.();
+        return;
       }
-    }, 500);
+      const data = await fetch("/api/auth/me", { cache: "no-store" }).then((response) => response.json(), () => null);
+      if (!data?.user || !stop.current) return;
+      stop.current();
+      startPageLoader();
+      window.location.reload();
+    }, 1500);
+    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(GOOGLE_CHANNEL) : null;
+    if (channel) {
+      channel.onmessage = (event) => {
+        if (!event.data?.error) return;
+        stop.current?.();
+        setMessage(GOOGLE_MESSAGES[event.data.error] ?? GOOGLE_MESSAGES.failed);
+      };
+    }
+    stop.current = () => {
+      clearInterval(timer);
+      channel?.close();
+      stop.current = null;
+    };
   };
 
   return (

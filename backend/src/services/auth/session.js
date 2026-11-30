@@ -75,7 +75,7 @@ export async function sessionUser(token) {
   const session = await (await sessions()).findOne({ _id: hashOf(token), expiresAt: { $gt: new Date() } });
   if (!session) return null;
   const [user, credential] = await Promise.all([
-    (await collection("users")).findOne({ _id: session.userId }, { projection: { roles: 1, "meta.first_name": 1, "meta.last_name": 1 } }),
+    (await collection("users")).findOne({ _id: session.userId }, { projection: { roles: 1, "meta.first_name": 1, "meta.last_name": 1, "meta.prof_completed": 1 } }),
     (await collection("userCredentials")).findOne({ _id: session.userId }),
   ]);
   if (!user || !credential || hashOf(credential.hash) !== session.passwordMark) return null;
@@ -85,6 +85,8 @@ export async function sessionUser(token) {
     firstName: decode(metaText(user.meta?.first_name)),
     lastName: decode(metaText(user.meta?.last_name)),
     role,
+    // signed up with Google and the name and mobile number are still missing
+    needsProfile: role === "professional" && metaText(user.meta?.prof_completed) === "no",
     locations: user.roles?.includes("location") ? await ownLocations(user._id) : [],
   };
 }

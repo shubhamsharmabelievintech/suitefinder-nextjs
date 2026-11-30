@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import ListingView from "@/components/listing/ListingView";
 import ListingSkeleton from "@/components/listing/ListingSkeleton";
 import ContentView from "@/components/content/ContentViews";
+import ListingSignup from "@/components/auth/ListingSignup";
 import { readContent } from "@/services/pages";
 import { getCityState, getMarket, getMarketListing } from "@/services/content/mlp";
 import { bestOrder, brandSlug, uniqueValues } from "@/utils/listing";
@@ -81,9 +82,15 @@ export default async function RootPage({ params, searchParams }) {
   const zip = String(query.zip_code ?? "").replace(/\D/g, "").slice(0, 5);
   const brand = brandSlug(String(query.brand ?? "").slice(0, 120));
 
+  // after a search the signup popup goes straight to Google (step one of the popup is the search itself)
+  const searched = ["market_name", "zip_code", "location_space_terms", "specialityTermName"].some((name) => query[name]);
+
   return (
-    <Suspense key={slug} fallback={<ListingSkeleton name={found.city?.name ?? found.market.name} />}>
-      <Listing market={found.market} city={found.city} zip={zip} brand={brand} cleared={query.clear !== undefined} />
-    </Suspense>
+    <>
+      <Suspense key={slug} fallback={<ListingSkeleton name={found.city?.name ?? found.market.name} />}>
+        <Listing market={found.market} city={found.city} zip={zip} brand={brand} cleared={query.clear !== undefined} />
+      </Suspense>
+      <ListingSignup key={`signup|${slug}|${searched}`} searched={searched} marketName={String(query.market_name ?? found.market.name).slice(0, 100)} zip={zip} />
+    </>
   );
 }

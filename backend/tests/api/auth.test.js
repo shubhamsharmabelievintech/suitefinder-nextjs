@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import { after, before, describe, it } from "node:test";
 import { seed } from "../helpers/data.js";
 import { newPassword, startApi } from "../helpers/setup.js";
@@ -32,7 +34,7 @@ describe("login", () => {
     const user = await me(result.session);
     assert.equal(user.firstName, "Priya");
     assert.equal(user.role, "professional");
-    assert.deepEqual(Object.keys(user).sort(), ["firstName", "id", "lastName", "locations", "role"]);
+    assert.deepEqual(Object.keys(user).sort(), ["firstName", "id", "lastName", "locations", "needsProfile", "role"]);
     const stored = await api.db.collection("appSessions").find().toArray();
     assert.ok(!JSON.stringify(stored).includes(result.session.split("=")[1]), "only a fingerprint of the token is stored");
   });
@@ -59,65 +61,147 @@ describe("login", () => {
   });
 });
 
-describe("signup", () => {
-  const phone = "5550102030";
-  const email = "new@example.test";
-  const secret = newPassword();
-  const details = { firstName: "Signup", lastName: "Tester", phone, email, password: secret, trade: 50, market: "Philadelphia", zip: "19111" };
-  const signup = (extra) => api.call("/api/auth/signup", { body: { ...details, ...extra } });
-  let verificationId;
-  let session;
+/** Answers in Google's place: the "code" is the description of the account that signed in. */
+async function fakeGoogle() {
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk)).on("end", () => {
+      const form = new URLSearchParams(body);
+      const claims = { iss: "https://accounts.google.com", aud: form.get("client_id"), exp: Math.floor(Date.now() / 1000) + 600, email_verified: true, ...JSON.parse(Buffer.from(form.get("code"), "base64url")) };
+      const ok = form.get("client_secret") === process.env.GOOGLE_CLIENT_SECRET;
+      res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(ok ? { id_token: `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.x` } : { error: "invalid_client" }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  process.env.GOOGLE_TOKEN_URL = `http://127.0.0.1:${server.address().port}`;
+  return server;
+}
 
-  it("lists the trades", async () => {
-    const { data } = await api.call("/api/auth/signup/options");
-    assert.deepEqual(data.trades.map((trade) => trade.name), ["Barber", "Hair & Nails"]);
+const account = (claims) => Buffer.from(JSON.stringify(claims)).toString("base64url");
+const email = "new@example.test";
+const newcomer = { sub: "g-1", email: "New@Example.test", given_name: "Nina", family_name: "Rao" };
+let session;
+
+/** Start, then come back from "Google" with this account. */
+async function google(claims, { tamper } = {}) {
+  const start = await api.call("/api/auth/google/start?market=Philadelphia&zip=19111");
+  const to = new URL(start.headers.get("location"));
+  const cookie = start.setCookies[0].split(";")[0];
+  const state = to.searchParams.get("state");
+  const back = await api.call(`/api/auth/google/callback?state=${tamper ?? state}&code=${account(claims)}`, { cookie });
+  return { start, to, back, state, cookie, page: new URL(back.headers.get("location")) };
+}
+
+let server; // stands in for Google
+after(() => {
+  server?.closeAllConnections();
+  server?.close();
+});
+
+describe("google sign-in", () => {
+
+  it("says when it is not set up", async () => {
+    assert.equal((await api.call("/api/auth/me")).data.social.google, false);
+    const result = await api.call("/api/auth/google/start");
+    assert.equal(result.headers.get("location"), `${api.origin}/auth/google-done?error=unavailable`);
   });
 
-  it("sends a code without returning it", async () => {
-    assert.equal((await api.call("/api/auth/signup/otp", { body: { phone: "123" } })).status, 400);
-    const result = await api.call("/api/auth/signup/otp", { body: { phone: "(555) 010-2030" } });
-    verificationId = result.data.verificationId;
-    assert.deepEqual(Object.keys(result.data), ["verificationId"]);
-    assert.equal((await signup({ verificationId })).data.field, "otp");
+  it("sends the visitor to Google without the secret", async () => {
+    Object.assign(process.env, { GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: newPassword() });
+    server = await fakeGoogle();
+    assert.equal((await api.call("/api/auth/me")).data.social.google, true);
+    const { to, start } = await google({ ...newcomer, aud: "someone-else" });
+    assert.equal(to.origin, "https://accounts.google.com");
+    assert.equal(to.searchParams.get("redirect_uri"), `${api.origin}/api/auth/google/callback`);
+    assert.ok(!to.toString().includes(process.env.GOOGLE_CLIENT_SECRET));
+    assert.match(start.setCookies[0], /HttpOnly; SameSite=Lax/);
   });
 
-  it("accepts only the right code", async () => {
-    const code = (await api.mail(phone)).text.match(/\d{4}/)[0];
-    const wrong = code === "0000" ? "0001" : "0000";
-    assert.equal((await api.call("/api/auth/signup/verify", { body: { verificationId, code: wrong } })).status, 400);
-    assert.equal((await api.call("/api/auth/signup/verify", { body: { verificationId, code } })).status, 200);
-  });
-
-  it("checks every field", async () => {
-    for (const [field, value] of [["firstName", "a"], ["lastName", ""], ["phone", "12"], ["email", "no"], ["password", "weak"]]) {
-      assert.equal((await signup({ verificationId, [field]: value })).data.field, field);
+  it("refuses answers that do not fit", async () => {
+    for (const claims of [{ ...newcomer, aud: "someone-else" }, { ...newcomer, email_verified: false }, { ...newcomer, exp: 1 }, { ...newcomer, iss: "https://example.test" }]) {
+      const { page, back } = await google(claims);
+      assert.equal(page.searchParams.get("error"), "failed");
+      assert.equal(back.session, "");
     }
-    assert.equal((await signup({ verificationId, phone: "5559999999" })).data.field, "otp");
-    assert.equal((await signup({ verificationId, email: "PRO@example.test" })).data.message, "Email already exists!");
+    assert.equal((await google(newcomer, { tamper: "other" })).page.searchParams.get("error"), "expired");
+    const first = await google({ ...newcomer, email_verified: false });
+    const again = await api.call(`/api/auth/google/callback?state=${first.state}&code=${account(newcomer)}`, { cookie: first.cookie });
+    assert.match(again.headers.get("location"), /error=expired/, "a state works once");
+    assert.equal(await api.db.collection("users").countDocuments({ email }), 0);
   });
 
-  it("creates a professional and logs in; extra fields are ignored", async () => {
-    const result = await signup({ verificationId, roles: ["administrator"], credits: 999 });
-    assert.equal(result.status, 200);
-    session = result.session;
-    assert.equal((await me(session)).role, "professional");
+  it("creates a professional who still has to complete the profile", async () => {
+    const { back, page } = await google({ ...newcomer, roles: ["administrator"] });
+    assert.equal(page.search, "");
+    session = back.session;
+    const viewer = await me(session);
+    assert.equal(viewer.role, "professional");
+    assert.equal(viewer.needsProfile, true);
     const user = await api.db.collection("users").findOne({ email });
     assert.ok(user._id > 1e9 && user.appOwned);
-    assert.deepEqual(user.roles, ["professional"]);
+    assert.equal(user.meta.market_name, "Philadelphia");
+    assert.equal(user.meta.zipcode, "19111");
     assert.equal(user.meta.credits, "20");
-    const credential = await api.db.collection("userCredentials").findOne({ _id: user._id });
-    assert.match(credential.hash, /^\$wp\$2/);
-    assert.ok(!JSON.stringify([user, credential]).includes(secret));
-    assert.equal((await signup({ verificationId, email: "second@example.test" })).data.field, "otp", "a code works once");
+    assert.equal((await login(email, "anything")).status, 401, "there is no password");
   });
 
-  it("allows five tries per code", async () => {
-    const { data } = await api.call("/api/auth/signup/otp", { body: { phone: "5550000001" } });
-    const code = (await api.mail("5550000001")).text.match(/\d{4}/)[0];
-    for (let i = 0; i < 5; i++) {
-      await api.call("/api/auth/signup/verify", { body: { verificationId: data.verificationId, code: code === "1111" ? "2222" : "1111" } });
+  it("logs existing accounts in instead of creating a second one", async () => {
+    assert.equal((await me((await google(newcomer)).back.session)).role, "professional");
+    const existing = await google({ sub: "g-2", email: "pro@example.test" });
+    assert.equal((await me(existing.back.session)).firstName, "Priya");
+    assert.equal((await me(existing.back.session)).needsProfile, false);
+    assert.equal((await google({ sub: "g-3", email })).page.searchParams.get("error"), "failed", "another Google account with the same address");
+    assert.equal(await api.db.collection("users").countDocuments({ email }), 1);
+    await api.db.collection("users").updateOne({ email: "owner@example.test" }, { $set: { roles: ["administrator"] } });
+    assert.equal((await google({ sub: "g-4", email: "owner@example.test" })).page.searchParams.get("error"), "admin");
+    await api.db.collection("users").updateOne({ email: "owner@example.test" }, { $set: { roles: ["location"] } });
+  });
+});
+
+describe("complete your profile", () => {
+  const details = { firstName: "Nina", lastName: "Rao", phone: "555-010-2030" };
+  const code = (body, cookie = session) => api.call("/api/auth/profile/code", { body, cookie });
+  const verify = (body, cookie = session) => api.call("/api/auth/profile/verify", { body, cookie });
+  const sentTo = async (phone) => (await api.mail(phone)).text.match(/\d{4}/)[0];
+
+  it("needs a logged-in professional and every field", async () => {
+    assert.equal((await code(details, "")).status, 401);
+    for (const [field, value] of [["firstName", "a"], ["lastName", ""], ["phone", "12"]]) {
+      assert.equal((await code({ ...details, [field]: value })).data.field, field);
     }
-    assert.equal((await api.call("/api/auth/signup/verify", { body: { verificationId: data.verificationId, code } })).status, 400);
+  });
+
+  it("saves the profile only with the right code, without returning it", async () => {
+    const { data } = await code(details);
+    assert.deepEqual(Object.keys(data).sort(), ["codeLength", "verificationId"]);
+    const sent = await sentTo("5550102030");
+    const wrong = sent === "0000" ? "0001" : "0000";
+    assert.equal((await verify({ verificationId: data.verificationId, code: wrong })).status, 400);
+    const other = (await google({ sub: "g-9", email: "other@example.test" })).back.session;
+    assert.equal((await verify({ verificationId: data.verificationId, code: sent }, other)).status, 400, "another account");
+    const again = await code({ ...details, phone: "5550102032" });
+    assert.equal((await verify({ verificationId: again.data.verificationId, code: await sentTo("5550102032") })).status, 200);
+    const user = await api.db.collection("users").findOne({ email });
+    assert.equal(user.meta.phone_number, "5550102032");
+    assert.equal(user.meta.otpVerified, "yes");
+    assert.equal((await me(session)).needsProfile, false);
+  });
+
+  it("uses 1234 in test mode only", async () => {
+    process.env.OTP_TEST_CODE = "1234";
+    try {
+      const { data } = await code({ ...details, phone: "5550102031" });
+      assert.equal((await verify({ verificationId: data.verificationId, code: "1234" })).status, 200);
+      process.env.MAIL_MODE = "other";
+      assert.equal((await code({ ...details, phone: "5550102033" })).status, 502, "no mail service");
+      const stored = await api.db.collection("otpCodes").findOne({ phone: "5550102033" });
+      assert.ok(stored, "a code was made");
+      assert.equal((await api.call("/api/auth/signup/verify", { body: { verificationId: "unknown", code: "1234" } })).status, 400);
+    } finally {
+      process.env.MAIL_MODE = "outbox";
+      process.env.OTP_TEST_CODE = "";
+    }
   });
 
   it("limits code requests per visitor", async () => {
@@ -143,7 +227,7 @@ describe("signup", () => {
     assert.equal((await api.call("/api/auth/reset", { body: { key, password: newPassword() } })).status, 400);
     assert.deepEqual((await api.call(`/api/auth/reset?key=${key}`)).data, { available: true, valid: false });
     assert.equal(await me(session), null, "old sessions end");
-    assert.equal((await login(email, secret)).status, 401);
+    assert.equal((await login(email, newPassword())).status, 401);
     assert.equal((await login(email, second)).status, 200);
   });
 });

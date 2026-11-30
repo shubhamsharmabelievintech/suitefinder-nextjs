@@ -3,14 +3,14 @@ import { hashPassword } from "./password.js";
 import { send } from "../mail/mail.js";
 import { collection, decode } from "../shared.js";
 
-// Signup and password reset. Users created or changed here are marked "appOwned": the migration from WordPress leaves
+// Mobile verification, new accounts and password reset. Users created or changed here are marked "appOwned": the migration from WordPress leaves
 // them untouched. New users get IDs from 1,000,000,000 upwards, far away from WordPress IDs.
 
 const FIRST_ID = 1_000_000_000;
 const OTP_MINUTES = 10;
 const RESET_MINUTES = 60;
 const MAX_TRIES = 5;
-const fingerprint = (value) => createHash("sha256").update(String(value)).digest("hex");
+export const fingerprint = (value) => createHash("sha256").update(String(value)).digest("hex");
 
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -20,21 +20,31 @@ export const strongPassword = (value) =>
 
 const ready = new Map();
 /** Collections of this application whose old documents MongoDB removes by itself. */
-async function expiring(name) {
+export async function expiring(name) {
   const store = await collection(name);
   if (!ready.has(name)) ready.set(name, store.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }).catch(() => ready.delete(name)));
   await ready.get(name);
   return store;
 }
 
-const findByEmail = async (email) => (await collection("users")).find({ email: email.toLowerCase() }).sort({ _id: 1 }).limit(1).next();
+export const findByEmail = async (email) => (await collection("users")).find({ email: email.toLowerCase() }).sort({ _id: 1 }).limit(1).next();
 
 // ---- mobile verification ----
 
-export async function startVerification(phone) {
+export const OTP_LENGTH = 4;
+
+/** In test mode (nothing is sent) OTP_TEST_CODE, for example 1234, is the code of every phone number. */
+const testCode = () => {
+  const code = process.env.OTP_TEST_CODE?.trim() ?? "";
+  return process.env.MAIL_MODE === "outbox" && new RegExp(`^\\d{${OTP_LENGTH}}$`).test(code) ? code : "";
+};
+
+/** Sends a code to the phone number; "extra" is kept with it. */
+export async function startVerification(phone, extra = {}) {
   const id = randomBytes(24).toString("base64url");
-  const code = String(randomInt(0, 10000)).padStart(4, "0");
+  const code = testCode() || String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, "0");
   await (await expiring("otpCodes")).insertOne({
+    ...extra,
     _id: fingerprint(id),
     phone,
     code: fingerprint(`${id}:${code}`),
@@ -60,6 +70,13 @@ export async function confirmCode(id, code) {
   return true;
 }
 
+/** The confirmed entry that was started with these details, or null; the code is used up. */
+export async function takeVerification(id, filter) {
+  if (!id) return null;
+  const codes = await expiring("otpCodes");
+  return codes.findOneAndDelete({ ...filter, _id: fingerprint(id), verified: true, expiresAt: { $gt: new Date() } });
+}
+
 /** True once for a confirmed code of this phone number; the code is used up. */
 export async function useVerification(id, phone) {
   if (!id) return false;
@@ -67,12 +84,7 @@ export async function useVerification(id, phone) {
   return Boolean(await codes.findOneAndDelete({ _id: fingerprint(id), phone, verified: true, expiresAt: { $gt: new Date() } }));
 }
 
-// ---- signup ----
-
-export async function signupOptions() {
-  const terms = await (await collection("terms")).find({ taxonomy: "primary_trade" }).sort({ name: 1 }).toArray();
-  return { trades: terms.map((term) => ({ id: term.termId, name: decode(term.name) })) };
-}
+// ---- new accounts ----
 
 let uniqueEmail;
 async function nextUserId() {
@@ -81,63 +93,63 @@ async function nextUserId() {
   return FIRST_ID + result.value;
 }
 
-/** { userId, hash } of the new professional, or { error, field }. */
-export async function registerProfessional({ firstName, lastName, phone, email, password, trade, verificationId, market, zip }) {
-  const codes = await expiring("otpCodes");
-  const verified = () => ({ _id: fingerprint(verificationId), phone, verified: true, expiresAt: { $gt: new Date() } });
-  const verifyAgain = { error: "Please verify your mobile number again.", field: "otp" };
-  if (!(await codes.findOne(verified()))) return verifyAgain;
-
+/** A new professional with the fields signupProfessional() stores in WordPress; null when the address is taken. */
+export async function createProfessional({ email, firstName, lastName, hash, meta }) {
   const address = email.toLowerCase();
   const users = await collection("users");
   uniqueEmail ??= users
     .createIndex({ email: 1 }, { name: "app_email_unique", unique: true, partialFilterExpression: { appOwned: true } })
     .catch(() => (uniqueEmail = null));
   await uniqueEmail;
-  if (await findByEmail(address)) return { error: "Email already exists!", field: "email" };
+  if (await findByEmail(address)) return null;
 
-  // the verification is used up by exactly one signup
-  if (!(await codes.findOneAndDelete(verified()))) return verifyAgain;
-  const term = trade && (await (await collection("terms")).findOne({ taxonomy: "primary_trade", termId: trade }));
-  const hash = await hashPassword(password);
   const userId = await nextUserId();
   const credentials = await collection("userCredentials");
   await credentials.insertOne({ _id: userId, hash, appOwned: true });
+  const user = {
+    _id: userId,
+    email: address,
+    login: address,
+    slug: `user-${userId}`,
+    displayName: `${firstName} ${lastName}`.trim(),
+    website: "",
+    roles: ["professional"],
+    registeredAt: new Date(),
+    terms: {},
+    meta: { first_name: firstName, last_name: lastName, credits: "20", ...meta },
+    appOwned: true,
+  };
   try {
-    await users.insertOne({
-      _id: userId,
-      email: address,
-      login: address,
-      slug: `user-${userId}`,
-      displayName: `${firstName} ${lastName}`,
-      website: "",
-      roles: ["professional"],
-      registeredAt: new Date(),
-      terms: term ? { primary_trade: [{ termId: term.termId, name: term.name, slug: term.slug }] } : {},
-      // the same fields signupProfessional() stores in WordPress
-      meta: {
-        first_name: firstName,
-        last_name: lastName,
-        phone_number: phone,
-        registration_method: "default",
-        first_time_logged_in: "yes",
-        prof_completed: "yes",
-        otpVerified: "yes",
-        requestOfferCompleted: "no",
-        credits: "20",
-        market_name: market,
-        zipcode: zip,
-        ...(term ? { primary_trade: term.name } : {}),
-      },
-      appOwned: true,
-    });
+    await users.insertOne(user);
   } catch (error) {
     await credentials.deleteOne({ _id: userId });
-    if (error.code === 11000) return { error: "Email already exists!", field: "email" };
+    if (error.code === 11000) return null;
     throw error;
   }
   await send({ to: address, subject: "Welcome to SuiteFinder", text: `Hi ${firstName},\n\nWelcome to SuiteFinder. Your professional account is ready.` });
-  return { userId, hash };
+  return user;
+}
+
+/** Name and mobile number of the signup popup, after the code was confirmed (signupOTPVerification). */
+export async function completeProfile(userId, verificationId) {
+  const entry = await takeVerification(verificationId, { userId });
+  if (!entry) return false;
+  const { firstName, lastName } = entry;
+  await (await collection("users")).updateOne(
+    { _id: userId },
+    {
+      $set: {
+        displayName: `${firstName} ${lastName}`,
+        "meta.first_name": firstName,
+        "meta.last_name": lastName,
+        "meta.phone_number": entry.phone,
+        "meta.otpVerified": "yes",
+        "meta.prof_completed": "yes",
+        appOwned: true,
+      },
+    },
+  );
+  return true;
 }
 
 // ---- password reset ----

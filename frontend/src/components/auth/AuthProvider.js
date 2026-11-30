@@ -2,9 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import LoginPopup from "./LoginPopup";
+import SignupPopup from "./SignupPopup";
 import { startPageLoader, withLoader } from "@/components/common/SearchLoader";
 
-const AuthContext = createContext({ user: null, ready: false, social: { google: false }, openLogin: () => {}, logout: () => {} });
+const AuthContext = createContext({ user: null, ready: false, social: { google: false }, loginOpen: false, openLogin: () => {}, logout: () => {} });
 export const useAuth = () => useContext(AuthContext);
 
 export default function AuthProvider({ children }) {
@@ -37,14 +38,16 @@ export default function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ ...state, refresh, logout, openLogin: () => setPopupOpen(true) }),
-    [state, refresh, logout],
+    () => ({ ...state, refresh, logout, loginOpen: popupOpen, openLogin: () => setPopupOpen(true) }),
+    [state, popupOpen, refresh, logout],
   );
 
   return (
     <AuthContext.Provider value={value}>
       {children}
       {popupOpen && !state.user && <LoginPopup onClose={() => setPopupOpen(false)} />}
+      {/* signed up with Google: name and mobile number are asked for until they are saved */}
+      {state.user?.needsProfile && <SignupPopup />}
     </AuthContext.Provider>
   );
 }

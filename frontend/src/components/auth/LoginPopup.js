@@ -3,14 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import GoogleButton from "./GoogleButton";
-import SignupForm from "./SignupForm";
 import { Field } from "./fields";
 import { startPageLoader, withLoader } from "@/components/common/SearchLoader";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginPopup({ onClose }) {
-  const [tab, setTab] = useState("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
@@ -69,25 +67,11 @@ export default function LoginPopup({ onClose }) {
             </svg>
           </button>
           <div className="pt-10">
-            <div className="mx-2 grid grid-cols-2 rounded-md border border-suitegreen/30 p-1 sm:mx-5" role="tablist">
-              {[
-                ["join", "I'm New"],
-                ["login", "login"],
-              ].map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === key}
-                  onClick={() => setTab(key)}
-                  className={`block w-full rounded-sm py-[5.5px] text-base leading-6 font-medium capitalize ${tab === key ? "bg-suitegreen text-white" : "text-suitegreen"}`}
-                >
-                  {label}
-                </button>
-              ))}
+            {/* the original popup keeps its "I'm New" tab hidden: new professionals sign up in the signup popup */}
+            <div className="mx-2 rounded-md border border-suitegreen/30 p-1 sm:mx-5">
+              <h2 className="w-full rounded-sm bg-suitegreen py-[5.5px] text-center font-sans text-base leading-6 font-medium text-white capitalize">login</h2>
             </div>
-            {tab === "join" && <SignupForm onLogin={() => setTab("login")} />}
-            <form onSubmit={submit} noValidate className="px-2 py-6 sm:px-5" hidden={tab !== "login"}>
+            <form onSubmit={submit} noValidate className="px-2 py-6 sm:px-5">
               <div className="flex flex-col gap-y-4">
                 <Field id="login-email" label="Email" type="email" value={email} onChange={setEmail} error={errors.email} placeholder="Enter your email" autoComplete="username" autoFocus />
                 <Field id="login-pass" label="Password" type="password" value={password} onChange={setPassword} error={errors.password} placeholder="Enter your password" autoComplete="current-password" />

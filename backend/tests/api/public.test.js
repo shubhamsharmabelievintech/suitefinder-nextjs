@@ -30,7 +30,7 @@ describe("server", () => {
   });
 
   it("refuses changing requests from another website or without an origin", async () => {
-    const paths = ["login", "logout", "signup", "signup/otp", "signup/verify", "forgot", "reset"].map((name) => `/api/auth/${name}`);
+    const paths = ["login", "logout", "signup/otp", "signup/verify", "profile/code", "profile/verify", "forgot", "reset"].map((name) => `/api/auth/${name}`);
     for (const name of ["follow", "message", "offer", "tour", "view", "state"]) paths.push(`/api/actions/${name}`);
     paths.push("/api/contact");
     for (const path of paths) {

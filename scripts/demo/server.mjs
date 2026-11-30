@@ -26,6 +26,7 @@ const env = {
   AUTH_SOURCE: "mongodb",
   AUTH_WORDPRESS_BRIDGE: "false",
   MAIL_MODE: "outbox", // the demo sends no e-mail or SMS
+  OTP_TEST_CODE: process.env.OTP_TEST_CODE || "1234", // so the signup can be shown without SMS
   BACKEND_URL: `http://127.0.0.1:${apiPort}`,
   DEMO_SITE: "1",
   NEXT_PUBLIC_SITE_URL: siteUrl,

@@ -15,6 +15,9 @@ export async function startApi(name) {
     AUTH_WORDPRESS_BRIDGE: "false",
     MAIL_MODE: "outbox",
     MEDIA_DIR: "",
+    OTP_TEST_CODE: "",
+    GOOGLE_CLIENT_ID: "",
+    GOOGLE_CLIENT_SECRET: "",
     WORDPRESS_API_URL: "http://127.0.0.1:9/wp-json", // nothing listens there: tests never reach WordPress
     NODE_ENV: "test",
   });
